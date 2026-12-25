@@ -25,6 +25,7 @@ import binascii
 import collections
 import hashlib
 import hmac
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -245,9 +246,10 @@ class RateWindow:
                 await asyncio.sleep(wait)
 
     def penalize(self, seconds: float) -> None:
-        """After a server 429, treat the window as full for ``seconds`` (at most one window)."""
+        """After a server 429, treat the window as full for all of ``seconds``."""
         now = self._clock()
-        fill_at = now - self.window + min(self.window, max(0.0, seconds))
+        # Future stamps keep the window full until even a multi-window penalty expires.
+        fill_at = now - self.window + max(0.0, seconds)
         self._stamps = collections.deque([fill_at] * self.limit)
 
 
@@ -278,9 +280,10 @@ def _retry_after(response: httpx.Response) -> float | None:
     if raw is None:
         return None
     try:
-        return max(0.0, float(raw))
+        seconds = float(raw)
     except ValueError:
         return None
+    return max(0.0, seconds) if math.isfinite(seconds) else None
 
 
 def classify_response(response: httpx.Response, action: str) -> AgentPlatformError:
