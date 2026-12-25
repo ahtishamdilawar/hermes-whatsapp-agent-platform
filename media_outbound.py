@@ -313,6 +313,9 @@ async def send_media_file(
                     text_first = None
                     outcome.caption_sent = True
                 while True:
+                    # Only the request itself is a message in flight. A budget wait or retry backoff must not
+                    # leave a deadline thinking a message may have been sent.
+                    outcome.stage = STAGE_PREPARE
                     await budget.wait_for("messages")
                     outcome.stage = STAGE_MESSAGE
                     try:
@@ -337,6 +340,7 @@ async def send_media_file(
                         if attempts >= SEND_ATTEMPTS:
                             outcome.error = exc
                             return outcome
+                        outcome.stage = STAGE_PREPARE
                         if not isinstance(exc, RateLimited):  # a 429 already marked the window full
                             delay = exc.retry_after if exc.retry_after is not None else retry_backoff * attempts
                             if not await budget.sleep(delay):
