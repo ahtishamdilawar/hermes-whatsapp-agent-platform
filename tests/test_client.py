@@ -100,7 +100,7 @@ def test_manual_error_envelope_fields():
     [
         (httpx.ConnectError("boom"), True, c.Retryable),
         (httpx.ReadTimeout("slow"), True, c.Ambiguous),
-        (httpx.ReadTimeout("slow"), False, c.Retryable),
+        (httpx.ReadTimeout("slow"), False, c.PollTimeout),
         (httpx.RemoteProtocolError("reset"), True, c.Ambiguous),
     ],
 )

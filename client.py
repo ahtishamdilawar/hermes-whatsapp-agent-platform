@@ -118,6 +118,11 @@ class Retryable(NotSent):
     retryable = True
 
 
+class PollTimeout(Retryable):
+    """A long poll that outran its client read deadline. ``GET /updates`` has no side effects, so the poll is simply
+    repeated: no warning, no backoff, the offset is unchanged."""
+
+
 class AuthError(NotSent):
     """Missing, malformed or invalid API key (401/190 or 400/100 on a token)."""
 
@@ -430,6 +435,8 @@ class AgentPlatformClient:
         except httpx.TimeoutException as exc:
             if write:
                 raise Ambiguous(f"{action}: timed out, outcome unknown ({type(exc).__name__})") from None
+            if action == "updates":
+                raise PollTimeout(f"{action}: timed out ({type(exc).__name__})") from None
             raise Retryable(f"{action}: timed out ({type(exc).__name__})") from None
         except httpx.HTTPError as exc:  # transport resets, decoding errors after the request was sent
             if write:
