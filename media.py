@@ -656,6 +656,7 @@ def plan_outbound(
     *,
     requested: str,
     force_document: bool = False,
+    voice_note: bool = False,
     file_name: str | None = None,
     size: int,
 ) -> OutboundPlan:
@@ -663,6 +664,8 @@ def plan_outbound(
 
     Routes by what the file *is* (extension, corrected by magic bytes), not by which ``send_*`` was called,
     except that ``document`` / ``force_document`` always send the bytes unmodified as a document.
+    ``voice_note`` marks speech: audio that is not Ogg/Opus yet is converted, because WhatsApp shows only that
+    format as a voice-note bubble.
     Raises ``MediaTooBig`` over 16 MiB, ``EmptyMedia`` for 0 bytes, ``ValueError`` for an unknown ``requested``,
     and ``OSError`` when the file cannot be read.
     """
@@ -694,7 +697,8 @@ def plan_outbound(
 
     family = (mime or "").split("/", 1)[0]
     if family == "audio" or (requested in ("audio", "voice") and mime in ("video/mp4", "audio/mp4")):
-        return _plan_audio(name, mime)
+        is_opus = mime in ("audio/ogg", "audio/opus") and b"OpusHead" in head
+        return _plan_audio(name, mime, to_opus=voice_note and not is_opus)
     if family == "image":
         if sniffed is None and mime != "image/svg+xml":  # named like an image, but the bytes are not one
             return _downgrade(name, mime, REASON_UNSUPPORTED)
@@ -780,10 +784,10 @@ def _plan_video(name: str, mime: str | None) -> OutboundPlan:
     return _downgrade(name, mime, REASON_UNSUPPORTED)  # MOV/MKV/WebM/AVI...: rejected or unplayable
 
 
-def _plan_audio(name: str, mime: str | None) -> OutboundPlan:
-    if mime in ("video/mp4", "audio/mp4"):
+def _plan_audio(name: str, mime: str | None, *, to_opus: bool = False) -> OutboundPlan:
+    if not to_opus and mime in ("video/mp4", "audio/mp4"):
         return OutboundPlan("audio", "audio/mp4", _named(name, "audio/mp4", "audio"), None, False, None, mime)
-    if mime in _AUDIO_AS_IS:
+    if not to_opus and mime in _AUDIO_AS_IS:
         # Stereo Opus and Vorbis were accepted live; .opus is uploaded as the container Meta stores it in.
         upload = "audio/ogg" if mime == "audio/opus" else mime
         return OutboundPlan("audio", upload, _named(name, mime, "audio"), None, False, None, mime)
@@ -842,6 +846,9 @@ def prepare_outbound(
     if plan.transform == "transcode_opus":
         data = _transcode(path, transcoder)
         if data is None:
+            as_is = _plan_audio(plan.source_filename or plan.filename, plan.source_mime)
+            if as_is.transform is None:  # speech Meta accepts unconverted: still audio, just no bubble
+                return prepare_outbound(path, as_is)
             return _fallback_document(path, plan, REASON_UNSUPPORTED)
         return PreparedMedia(data, "audio/ogg", plan.filename, "audio", None)
 

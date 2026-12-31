@@ -1229,10 +1229,13 @@ class WhatsAppAgentPlatformAdapter(BasePlatformAdapter):
         metadata: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> SendResult:
-        """Audio always arrives as a plain attachment on this platform (no voice bubble), so ``is_voice`` is
-        ignored; a caption goes first as text, because audio takes none."""
+        """Speech goes as Ogg/Opus, which WhatsApp shows as a voice-note bubble; other audio keeps its format.
+        Hermes also routes ordinary audio files here (cron and the send_message tool without ``is_voice``), so
+        only a true ``is_voice`` or one of Hermes's own spoken-reply files counts as speech. A caption goes
+        first as text, because audio takes none."""
         if not self._media_on():
             return self._media_off_result()
+        kwargs["voice_note"] = bool(kwargs.get("is_voice")) or _is_spoken_reply(audio_path)
         return (await self._send_media(chat_id, audio_path, "voice", caption, reply_to, metadata, kwargs))[0]
 
     async def send_document(
@@ -1383,6 +1386,7 @@ class WhatsAppAgentPlatformAdapter(BasePlatformAdapter):
                 reply_to=reply_to,
                 file_name=kwargs.get("file_name"),
                 force_document=requested == "document" or bool(kwargs.get("force_document")),
+                voice_note=bool(kwargs.get("voice_note")),
                 transcoder=compat.transcode_to_ogg_opus,
                 deny_dirs=self._media_deny_dirs(),
                 lock=self._send_lock,
@@ -1529,17 +1533,31 @@ URL_IMAGE_MAX_BYTES = media.MAX_UPLOAD_BYTES  # a larger downloaded image is dro
 MEDIA_OFF_ERROR = "media disabled: media is turned off for WhatsApp Agent Platform"
 
 
-def _standalone_media_paths(media_files: Any) -> list[str]:
-    """Hermes passes ``(path, is_voice)`` tuples; bare paths are tolerated. ``is_voice`` changes nothing here:
-    audio always arrives as a plain attachment on this platform."""
-    paths: list[str] = []
+_SPOKEN_REPLY_RE = re.compile(r"tts_reply_[0-9a-f]{12}(\.part\d+)?\.\w+")
+
+
+def _is_spoken_reply(path: Any) -> bool:
+    """A file Hermes made for ``/voice`` or ``voice.auto_tts`` (``build_auto_tts_output_path``:
+    ``tts_reply_<12 hex>[.partNN].mp3``). Hermes sends those without ``is_voice``. Only the name counts: the
+    folder is ``<tmp>/hermes_voice`` up to Hermes 1.1.2 and the profile's audio cache after it."""
+    try:
+        return _SPOKEN_REPLY_RE.fullmatch(os.path.basename(os.fspath(path))) is not None
+    except TypeError:
+        return False
+
+
+def _standalone_media_files(media_files: Any) -> list[tuple[str, bool]]:
+    """Hermes passes ``(path, is_voice)`` tuples; bare paths are tolerated (not speech)."""
+    files: list[tuple[str, bool]] = []
     for item in media_files or ():
-        path = item[0] if isinstance(item, (list, tuple)) and item else item
+        pair = isinstance(item, (list, tuple)) and bool(item)
+        path = item[0] if pair else item
+        voice = pair and len(item) > 1 and bool(item[1])
         try:
-            paths.append(os.fspath(path))
+            files.append((os.fspath(path), voice))
         except TypeError:
-            paths.append("")  # reported as "file not found" by send_media_file
-    return paths
+            files.append(("", False))  # reported as "file not found" by send_media_file
+    return files
 
 
 def _standalone_kind(path: str) -> str:
@@ -1602,11 +1620,11 @@ async def _standalone_send(
         return send_error(f"invalid target {target!r}: use 'self' or user:<id>")
     if not to:
         return send_error(f"recipient unknown: send the agent one WhatsApp message first, or set {HOME_ENV}=user:<id>")
-    paths = _standalone_media_paths(media_files)
+    files = _standalone_media_files(media_files)
     media_on = _media_enabled(pconfig)
     text = to_whatsapp(message or "")
-    if paths and not media_on:
-        text += f"\n\n[{len(paths)} attachment(s) not sent: media is turned off for WhatsApp Agent Platform]"
+    if files and not media_on:
+        text += f"\n\n[{len(files)} attachment(s) not sent: media is turned off for WhatsApp Agent Platform]"
     client = AgentPlatformClient(key, base_url=_base_url())
     sent: list[str] = []
     try:
@@ -1616,9 +1634,9 @@ async def _standalone_send(
         except AgentPlatformError as exc:
             partial = f" after {len(sent)} of the message's parts were delivered" if sent else ""
             return send_error(f"{exc.describe()}{partial}")
-        if not paths or not media_on:
+        if not files or not media_on:
             return {"success": True, "message_id": sent[-1] if sent else None}
-        warnings, delivered = await _standalone_media(client, key, home, to, paths, force_document, started)
+        warnings, delivered = await _standalone_media(client, key, home, to, files, force_document, started)
     finally:
         await client.aclose()
     if not sent and not delivered:
@@ -1636,7 +1654,7 @@ async def _standalone_media(
     key: str,
     home: Any,
     to: str,
-    paths: list[str],
+    files: list[tuple[str, bool]],
     force_document: bool,
     started: float,
 ) -> tuple[list[str], list[str]]:
@@ -1647,8 +1665,8 @@ async def _standalone_media(
     deny_dirs = [str(state_path(home, key).parent)]
     deadline = started + STANDALONE_MEDIA_DEADLINE
     time_limit = f"the {STANDALONE_MEDIA_DEADLINE:g}s time limit for this send"
-    for index, path in enumerate(paths):
-        label = _attachment_label(index, len(paths), path)
+    for index, (path, is_voice) in enumerate(files):
+        label = _attachment_label(index, len(files), path)
         if creator is None or to != creator:
             # The same rule as the gateway, checked before any upload: Meta delivers only to the creator.
             warnings.append(f"{label} not sent: media can only be sent to the agent's confirmed creator")
@@ -1668,6 +1686,7 @@ async def _standalone_media(
                     path,
                     requested=_standalone_kind(path),
                     force_document=bool(force_document),
+                    voice_note=is_voice,
                     transcoder=compat.transcode_to_ogg_opus,
                     deny_dirs=deny_dirs,
                     lock=None,
@@ -1695,7 +1714,7 @@ async def _standalone_media(
         else:
             warnings.append(f"{label} not sent: {_standalone_failure(outcome)}")
     if delivered:
-        logger.info("%s: scheduled send delivered %d of %d attachment(s)", LABEL, len(delivered), len(paths))
+        logger.info("%s: scheduled send delivered %d of %d attachment(s)", LABEL, len(delivered), len(files))
     return warnings, delivered
 
 
@@ -1734,8 +1753,9 @@ HINT_BASE = (
 HINT_MEDIA = (
     "You can send files natively: write MEDIA:/absolute/path/to/file in your response, on its own line. "
     "Images go as photos (JPEG/PNG; most other formats are converted, animated images go as files), MP4 videos "
-    "play inline, audio arrives as a normal audio file (no voice-note bubble), documents up to 16 MB, other "
-    "formats arrive as files. Captions max 1024 characters. Add [[as_document]] to send an image untouched as "
+    "play inline, audio arrives as a normal audio file, documents up to 16 MB, other formats arrive as files. "
+    "To send speech (such as text_to_speech output) as a voice note, also write [[audio_as_voice]] on its own line. "
+    "Captions max 1024 characters. Add [[as_document]] to send an image untouched as "
     "a file. Prefer PDF over Markdown for documents, and zip many files into one instead of sending lots. Image "
     "URLs via ![alt](url) are downloaded and sent as photos when possible. You can receive photos, voice notes "
     "(transcribed), videos and documents; audio files are not transcribed."

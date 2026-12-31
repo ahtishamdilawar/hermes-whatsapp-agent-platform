@@ -164,6 +164,7 @@ def _load(
     *,
     requested: str,
     force_document: bool,
+    voice_note: bool,
     file_name: str | None,
     transcoder: Callable[[str], str | None] | None,
     deny_dirs: Iterable[str],
@@ -189,7 +190,12 @@ def _load(
     name = file_name if isinstance(file_name, str) and file_name.strip() else os.path.basename(raw)
     try:
         plan = policy.plan_outbound(
-            resolved, requested=requested, force_document=force_document, file_name=name, size=info.st_size
+            resolved,
+            requested=requested,
+            force_document=force_document,
+            voice_note=voice_note,
+            file_name=name,
+            size=info.st_size,
         )
         prepared = policy.prepare_outbound(resolved, plan, transcoder=transcoder)
     except policy.MediaPolicyError as exc:  # MediaTooBig / EmptyMedia: messages carry no path
@@ -223,6 +229,7 @@ async def send_media_file(
     reply_to: str | None = None,
     file_name: str | None = None,
     force_document: bool = False,
+    voice_note: bool = False,
     transcoder: Callable[[str], str | None] | None = None,
     deny_dirs: Iterable[str] = (),
     lock: Any = None,
@@ -237,7 +244,8 @@ async def send_media_file(
     """Send the file at ``path`` to ``to`` (an already authorised ``user:<id>``).
 
     ``requested`` is ``image``/``video``/``audio``/``voice``/``document``; ``document`` or ``force_document``
-    sends the bytes unmodified as a document. ``caption`` is raw markdown: it is converted with
+    sends the bytes unmodified as a document. ``voice_note`` converts speech to Ogg/Opus (sent as it is when
+    that fails). ``caption`` is raw markdown: it is converted with
     ``to_whatsapp`` and measured in UTF-16 units. If it doesn't fit Meta's 1024 (or the type takes no caption)
     the whole caption goes first through ``send_text(raw_caption, reply_to)``, called while ``lock`` is held,
     which must convert and split it and raise ``TextNotSent`` (or an ``AgentPlatformError``) on failure;
@@ -253,6 +261,7 @@ async def send_media_file(
             path,
             requested=requested,
             force_document=force_document,
+            voice_note=voice_note,
             file_name=file_name,
             transcoder=transcoder,
             deny_dirs=tuple(deny_dirs),

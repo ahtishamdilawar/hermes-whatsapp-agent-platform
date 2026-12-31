@@ -10,6 +10,9 @@ All notable changes to this plugin are documented here. Versions follow [SemVer]
   as Hermes's WhatsApp bridge does. Hermes already passes the key to every platform, so a setup moving from the
   bridge keeps its prefix. Each part of a split reply gets it, and the parts are shortened to still fit Meta's
   4096 limit. Off by default.
+- Spoken replies (`/voice`, `voice.auto_tts`) and audio marked `[[audio_as_voice]]` are converted to Ogg/Opus with
+  ffmpeg, which WhatsApp shows as a voice-note bubble (#15). Other audio files keep their format. Without ffmpeg, or
+  when the conversion fails, speech goes unconverted as before.
 
 ## [0.2.1] - 2026-10-28
 

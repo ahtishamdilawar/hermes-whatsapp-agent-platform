@@ -156,14 +156,79 @@ async def test_send_video_mp4(ad, meta, tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("name", "data", "mime"), [("reply.mp3", sample_mp3(), "audio/mpeg"), ("note.ogg", sample_ogg_opus(), "audio/ogg")]
+    ("name", "data", "mime"),
+    [
+        ("song.mp3", sample_mp3(), "audio/mpeg"),
+        ("tts_reply_song.mp3", sample_mp3(), "audio/mpeg"),
+        ("note.ogg", sample_ogg_opus(), "audio/ogg"),
+    ],
 )
+@pytest.mark.parametrize("kwargs", [{}, {"is_voice": False}], ids=["cron-and-tool", "reply"])
 @pytest.mark.asyncio
-async def test_send_voice_sends_accepted_audio_as_is(ad, meta, tmp_path, name, data, mime):
-    result = await ad.send_voice(chat_id=CREATOR, audio_path=put(tmp_path, name, data), is_voice=True)
+async def test_send_voice_sends_ordinary_audio_as_is(ad, meta, tmp_path, monkeypatch, name, data, mime, kwargs):
+    monkeypatch.setattr(hermes_compat, "transcode_to_ogg_opus", lambda path, **kw: pytest.fail("converted"))
+    result = await ad.send_voice(chat_id=CREATOR, audio_path=put(tmp_path, name, data), **kwargs)
     assert result.success
     assert (meta.uploads[0].type, meta.uploads[0].data) == (mime, data)
     assert (meta.sent_media[0].type, meta.sent_media[0].caption) == ("audio", None)
+
+
+def fake_opus(tmp_path):
+    def transcode(path, **kw):
+        out = tmp_path / "converted.ogg"
+        out.write_bytes(sample_ogg_opus())
+        return str(out)
+
+    return transcode
+
+
+@pytest.mark.parametrize(
+    ("name", "kwargs"),
+    [
+        ("speech.mp3", {"is_voice": True}),
+        ("hermes_voice/tts_reply_0123456789ab.mp3", {}),
+        ("hermes_voice/tts_reply_0123456789ab.part01.mp3", {}),
+        ("cache/audio/tts_reply_0123456789ab.mp3", {}),
+    ],
+    ids=["tagged", "auto-tts", "auto-tts-part", "auto-tts-audio-cache"],
+)
+@pytest.mark.asyncio
+async def test_speech_is_converted_to_ogg_opus(ad, meta, tmp_path, monkeypatch, name, kwargs):
+    monkeypatch.setattr(hermes_compat, "transcode_to_ogg_opus", fake_opus(tmp_path))
+    result = await ad.send_voice(CREATOR, put(tmp_path, name, sample_mp3()), **kwargs)
+    assert result.success
+    assert (meta.uploads[0].type, meta.uploads[0].data) == ("audio/ogg", sample_ogg_opus())
+    assert meta.uploads[0].filename.endswith(".ogg") and meta.sent_media[0].type == "audio"
+
+
+@pytest.mark.asyncio
+async def test_hermes_auto_tts_path_is_recognised_as_speech(ad, meta, tmp_path, monkeypatch):
+    """Guards the naming contract with Hermes: play_tts passes no ``is_voice``."""
+    from gateway.platforms.base import build_auto_tts_output_path
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(hermes_compat, "transcode_to_ogg_opus", fake_opus(tmp_path))
+    path = build_auto_tts_output_path(ad.platform)
+    Path(path).write_bytes(sample_mp3())
+    assert (await ad.play_tts(chat_id=CREATOR, audio_path=path)).success
+    assert meta.uploads[0].type == "audio/ogg"
+
+
+@pytest.mark.asyncio
+async def test_speech_that_cannot_be_converted_stays_audio(ad, meta, tmp_path, monkeypatch):
+    monkeypatch.setattr(hermes_compat, "transcode_to_ogg_opus", lambda path, **kw: None)
+    result = await ad.send_voice(CREATOR, put(tmp_path, "tts.mp3", sample_mp3()), is_voice=True)
+    assert result.success
+    assert (meta.uploads[0].type, meta.uploads[0].data) == ("audio/mpeg", sample_mp3())
+    assert meta.uploads[0].filename == "tts.mp3"
+    assert (meta.sent_media[0].type, meta.sent_media[0].caption) == ("audio", None)
+
+
+@pytest.mark.asyncio
+async def test_opus_speech_is_not_converted_again(ad, meta, tmp_path, monkeypatch):
+    monkeypatch.setattr(hermes_compat, "transcode_to_ogg_opus", lambda path, **kw: pytest.fail("converted"))
+    result = await ad.send_voice(CREATOR, put(tmp_path, "tts.ogg", sample_ogg_opus()), is_voice=True)
+    assert result.success and meta.uploads[0].data == sample_ogg_opus()
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
