@@ -19,7 +19,7 @@ WhatsApp ──► Meta Agent Platform ──GET /updates (long poll)──► H
 | Needs | An agent created in WhatsApp + its API key | Linking your phone as a WhatsApp Web session | Meta business app, business number, public webhook |
 | Inbound | Outbound long polling — no public URL | Local bridge | Webhook |
 | Who can chat | The agent's creator (current beta) | Anyone who messages the linked number | Customers of the business number |
-| Media | Photos, voice notes, audio, video, documents and stickers in; files out (no voice-note bubbles) | Yes | Yes |
+| Media | Photos, voice notes, audio, video, documents and stickers in; files and voice notes out | Yes | Yes |
 | Proactive / cron messages | Yes, to the creator | Yes | Only within the 24 h window or templates |
 
 ## Requirements
@@ -130,7 +130,7 @@ stored as `creator` in the state file (see *Security and privacy*).
 | Photos, video, audio and documents from your agent (as attachments) | ✅ |
 | Cron jobs / proactive messages to the creator (`deliver: whatsapp_agent_platform`), with attachments | ✅ |
 | Reactions you add: forwarded to Hermes hooks, not answered | ✅ |
-| Message edit/delete, sending reactions, voice-note bubbles, buttons, lists, groups, command menus | ❌ Not offered by Meta's API |
+| Message edit/delete, sending reactions, buttons, lists, groups, command menus | ❌ Not offered by Meta's API |
 
 ## Media
 
@@ -177,7 +177,7 @@ files from image generation, text-to-speech, `send_message` and `/save` arrive t
 |---|---|---|
 | Image | 5 MiB, JPEG or PNG | JPEG and PNG up to 5 MiB go as they are. WebP, static GIF, BMP, TIFF and AVIF are converted to PNG or JPEG; HEIC/HEIF is converted to JPEG when Hermes's HEIF support (`pillow_heif`) is installed, and sent as a file otherwise. An image over 5 MiB is re-encoded as JPEG. Images over 25 megapixels are never converted (this bounds memory): other formats go as files, and a large JPEG is scaled down while decoding and goes as a file only if it is still too large. Animated GIF/WebP and SVG are sent as files. |
 | Video | 16 MiB, MP4 or 3GP | MP4 and 3GP play inline. MOV, MKV, WebM, AVI and the like are sent as files. |
-| Audio | 16 MiB | MP3, M4A, AAC, AMR and Ogg/Opus go as they are; WAV, FLAC and the like are converted to Ogg/Opus when ffmpeg is installed, and sent as files otherwise. Audio always arrives as a normal audio file: Meta has no voice-note bubble for agents. |
+| Audio | 16 MiB | MP3, M4A, AAC, AMR and Ogg/Opus go as they are; WAV, FLAC and the like are converted to Ogg/Opus when ffmpeg is installed, and sent as files otherwise. Speech (spoken replies, and audio the agent marks with `[[audio_as_voice]]`) is converted to Ogg/Opus, which WhatsApp shows as a voice note (without the waveform); without ffmpeg it goes unconverted, as a normal audio file. |
 | Document | 16 MiB | PDF, Word, Excel, PowerPoint and `.txt` keep their type. Other text files (`.md`, `.csv`, `.json`, …) go as plain text, and WhatsApp shows them as `name.md.txt`. Other files (`.zip`, …) go as generic files and keep their name. |
 
 - **Captions** can be up to 1024 characters. A longer caption goes first as a text message, then the file without
@@ -234,7 +234,7 @@ text for plugin platforms, so give such messages at least a line of text.
 | `agent.image_input_mode` | How photos reach the model: `native` sends the image to the model itself, `text` sends a description made with `vision_analyze`, and `auto` (the default) picks `native` for models with vision and `text` otherwise. |
 | `stt.enabled` | Voice notes are transcribed only when this is on (default on). |
 | `stt.echo_transcripts` | Echoes each transcript to the chat; every echo costs one of the 12 sends a minute. `false` is recommended (it applies to every platform). |
-| `voice.auto_tts`, `/voice tts` (every reply) or `/voice on` (replies to voice notes) | Each spoken reply also costs an upload and a message (an MP3 file, not a voice bubble). |
+| `voice.auto_tts`, `/voice tts` (every reply) or `/voice on` (replies to voice notes) | Each spoken reply also costs an upload and a message (a voice note when ffmpeg is installed, otherwise an MP3 file). |
 | `display.platforms.whatsapp_agent_platform.suppress_warning_notifications` | Hides failure and pacing notices and the "sent as a file" caption note. |
 | `cron.standalone_send_timeout_seconds` | Hermes's limit for one out-of-process cron delivery (default 60 s); the plugin finishes or stops its files within 45 s. |
 | `cron.media_send_timeout_seconds` | Per-attachment limit for cron while the gateway runs (default 300 s). |

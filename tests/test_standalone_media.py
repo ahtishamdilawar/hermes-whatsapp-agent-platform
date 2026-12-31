@@ -12,7 +12,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from wap_helpers import API_KEY, CREATOR, sample_jpeg, sample_mp3, sample_pdf, sample_png, sample_webp
+from wap_helpers import API_KEY, CREATOR, sample_jpeg, sample_mp3, sample_ogg_opus, sample_pdf, sample_png, sample_webp
 from wap_plugin_under_test import adapter as mod
 from wap_plugin_under_test.client import RateWindow
 from wap_plugin_under_test.state import PollState, state_path
@@ -65,9 +65,17 @@ async def test_bare_paths_are_tolerated(meta, creator, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_is_voice_audio_goes_as_a_plain_audio_attachment(meta, creator, tmp_path):
-    result = await mod._standalone_send(None, "self", "x", media_files=[(put(tmp_path, "a.mp3", sample_mp3()), True)])
-    assert result["media_delivered"] is True and types_sent(meta) == ["text", "audio"]
+async def test_only_is_voice_audio_is_converted_to_a_voice_note(meta, creator, tmp_path, monkeypatch):
+    def transcode(path, **kw):
+        out = tmp_path / "converted.ogg"
+        out.write_bytes(sample_ogg_opus())
+        return str(out)
+
+    monkeypatch.setattr(mod.compat, "transcode_to_ogg_opus", transcode)
+    files = [(put(tmp_path, "speech.mp3", sample_mp3()), True), (put(tmp_path, "song.mp3", sample_mp3()), False)]
+    result = await mod._standalone_send(None, "self", "x", media_files=files)
+    assert result["media_delivered"] is True and types_sent(meta) == ["text", "audio", "audio"]
+    assert [upload.type for upload in meta.uploads] == ["audio/ogg", "audio/mpeg"]
 
 
 @pytest.mark.asyncio
