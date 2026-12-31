@@ -156,7 +156,12 @@ async def test_send_video_mp4(ad, meta, tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("name", "data", "mime"), [("song.mp3", sample_mp3(), "audio/mpeg"), ("note.ogg", sample_ogg_opus(), "audio/ogg")]
+    ("name", "data", "mime"),
+    [
+        ("song.mp3", sample_mp3(), "audio/mpeg"),
+        ("tts_reply_song.mp3", sample_mp3(), "audio/mpeg"),
+        ("note.ogg", sample_ogg_opus(), "audio/ogg"),
+    ],
 )
 @pytest.mark.parametrize("kwargs", [{}, {"is_voice": False}], ids=["cron-and-tool", "reply"])
 @pytest.mark.asyncio
@@ -183,8 +188,9 @@ def fake_opus(tmp_path):
         ("speech.mp3", {"is_voice": True}),
         ("hermes_voice/tts_reply_0123456789ab.mp3", {}),
         ("hermes_voice/tts_reply_0123456789ab.part01.mp3", {}),
+        ("cache/audio/tts_reply_0123456789ab.mp3", {}),
     ],
-    ids=["tagged", "auto-tts", "auto-tts-part"],
+    ids=["tagged", "auto-tts", "auto-tts-part", "auto-tts-audio-cache"],
 )
 @pytest.mark.asyncio
 async def test_speech_is_converted_to_ogg_opus(ad, meta, tmp_path, monkeypatch, name, kwargs):

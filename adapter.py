@@ -1533,12 +1533,15 @@ URL_IMAGE_MAX_BYTES = media.MAX_UPLOAD_BYTES  # a larger downloaded image is dro
 MEDIA_OFF_ERROR = "media disabled: media is turned off for WhatsApp Agent Platform"
 
 
+_SPOKEN_REPLY_RE = re.compile(r"tts_reply_[0-9a-f]{12}(\.part\d+)?\.\w+")
+
+
 def _is_spoken_reply(path: Any) -> bool:
     """A file Hermes made for ``/voice`` or ``voice.auto_tts`` (``build_auto_tts_output_path``:
-    ``<tmp>/hermes_voice/tts_reply_<id>[.partNN].mp3``). Hermes sends those without ``is_voice``."""
+    ``tts_reply_<12 hex>[.partNN].mp3``). Hermes sends those without ``is_voice``. Only the name counts: the
+    folder is ``<tmp>/hermes_voice`` up to Hermes 1.1.2 and the profile's audio cache after it."""
     try:
-        folder, name = os.path.split(os.fspath(path))
-        return name.startswith("tts_reply_") and os.path.basename(folder) == "hermes_voice"
+        return _SPOKEN_REPLY_RE.fullmatch(os.path.basename(os.fspath(path))) is not None
     except TypeError:
         return False
 
