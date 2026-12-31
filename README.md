@@ -160,9 +160,9 @@ replace it with `platform_hints` (see [Related Hermes settings](#related-hermes-
 | Sticker | An image (with the note `[The user sent a sticker]` when there is no caption). |
 | A reply quoting an earlier photo or file | That file again, while the file still exists (for files you sent: while they are in Hermes's cache). |
 
-Images Hermes can't use as images (HEIC, AVIF, TIFF) arrive as documents, with Hermes's document note rather
-than vision. Files are downloaded up to 64 MiB, or up to `gateway.max_inbound_media_bytes` if that is lower
-(Hermes's default is 128 MiB); users can send files larger than Meta's send limits. If a file is too large, has
+Images Hermes can't use as images (TIFF, and on older Hermes versions HEIC and AVIF) arrive as documents, with
+Hermes's document note rather than vision. Files are downloaded up to 64 MiB, or up to
+`gateway.max_inbound_media_bytes` if that is lower (Hermes's default is 128 MiB); users can send files larger than Meta's send limits. If a file is too large, has
 expired or can't be downloaded (90 s limit), the message still reaches your agent, with its caption and a short
 note saying what happened, and polling carries on. Message types Meta hasn't documented get a short "can't read
 this kind of message" reply. A malformed message from Meta is skipped (and logged without its content) instead of
