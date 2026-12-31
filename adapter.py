@@ -116,7 +116,8 @@ _UNSAFE_EMOJI_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 # Subdivision flags (England, Scotland, Wales): a black flag, 2-6 tag letters/digits, then CANCEL TAG.
 _FLAG_TAG_SEQUENCE = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{2,6}\U000e007f")
 _DISPLAY_UNSAFE = re.compile(r"[^\w.\- ]")  # Hermes's rule for names shown in prompt notes
-_REFUSED_IMAGES = frozenset({"image/heic", "image/heif", "image/avif", "image/tiff"})  # the image cache refuses
+# Images the cache may refuse by design: all of these on Hermes 0.21.4, only TIFF on newer versions.
+_REFUSED_IMAGES = frozenset({"image/heic", "image/heif", "image/avif", "image/tiff"})
 _DEFAULT_MIME = {
     "image": "image/jpeg",
     "audio": "audio/ogg",

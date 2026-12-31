@@ -664,9 +664,10 @@ async def test_switch_off_file_sends_fail_final_and_url_images_go_as_links(ad, m
 @pytest.mark.asyncio
 async def test_switch_off_hermes_callers_report_the_failure(ad, meta, tmp_path):
     """The send_message tool reports the file as not sent; the reply path records failures and posts its own
-    "couldn't deliver" notice for the non-image file (one text message, no upload)."""
+    "couldn't deliver" notice for each lost file, where 0.21.4 says nothing about images. No upload."""
     send_message_tool = pytest.importorskip("tools.send_message_tool")
     from gateway.config import Platform
+    from gateway.platforms.base import BasePlatformAdapter
     from gateway.platforms.event import MessageEvent
     from gateway.session import SessionSource
 
@@ -688,7 +689,10 @@ async def test_switch_off_hermes_callers_report_the_failure(ad, meta, tmp_path):
         record_delivery=recorded.append,
     )
     assert len(recorded) == 2 and not any(r.success for r in recorded)
-    assert message_types(meta) == ["text"] and meta.uploads == []  # Hermes's notice for the PDF only
+    image_notice = "kind" in inspect.signature(BasePlatformAdapter._notify_media_delivery_failure).parameters
+    assert message_types(meta) == ["text"] * (2 if image_notice else 1) and meta.uploads == []
+    notices = [body["text"]["body"] for body in meta.bodies("messages")]
+    assert "report.pdf" in notices[-1] and not any("report.pdf" in text for text in notices[:-1])
 
 
 @pytest.mark.asyncio

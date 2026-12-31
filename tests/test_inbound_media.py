@@ -39,6 +39,14 @@ from wap_plugin_under_test.state import PollState, state_path
 
 OTHER = "user:777"
 HEIC = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" + b"\x00" * 64
+TIFF = b"II*\x00\x08\x00\x00\x00" + b"\x00" * 64
+
+
+def hermes_takes_heic() -> bool:
+    """Newer Hermes caches HEIC/AVIF as images and converts them to PNG for vision; 0.21.4 refuses them."""
+    from gateway.platforms.base import _looks_like_image
+
+    return _looks_like_image(HEIC)
 
 
 def make_adapter(config=None):
@@ -217,25 +225,56 @@ async def test_sticker_is_a_photo_with_a_note(connected, meta, hermes_home):
     assert_file(event.media_urls[0], data, "images", hermes_home)
 
 
+REFUSED_BY_HERMES = [
+    pytest.param(TIFF, "image/tiff", ".tif", id="tiff"),
+    pytest.param(
+        HEIC,
+        "image/heic",
+        ".heic",
+        id="heic",
+        marks=pytest.mark.skipif(hermes_takes_heic(), reason="this Hermes takes HEIC as an image"),
+    ),
+]
+
+
+@pytest.mark.parametrize(("data", "mime", "ext"), REFUSED_BY_HERMES)
 @pytest.mark.asyncio
-async def test_heic_document_refused_by_the_image_cache_stays_a_document(connected, meta, hermes_home):
-    msg = meta.inbound_document("wamid.h1", HEIC, mime_type="image/heic", filename="IMG_1.HEIC")
+async def test_document_refused_by_the_image_cache_stays_a_document(connected, meta, hermes_home, data, mime, ext):
+    name = f"IMG_1{ext.upper()}"
+    msg = meta.inbound_document("wamid.h1", data, mime_type=mime, filename=name)
     await deliver(connected, meta, msg, offset=2)
     event = only_event(connected)
     # An image/* MIME would make Hermes treat it as an image (vision, no document note); vision can't read it.
     assert event.message_type == MessageType.DOCUMENT and event.media_types == ["application/octet-stream"]
-    assert_file(event.media_urls[0], HEIC, "documents", hermes_home)
-    assert Path(event.media_urls[0]).name.endswith("_IMG_1.HEIC")
+    assert_file(event.media_urls[0], data, "documents", hermes_home)
+    assert Path(event.media_urls[0]).name.endswith(f"_{name}")
     assert_routed_as_document(event)
 
 
+@pytest.mark.parametrize(("data", "mime", "ext"), REFUSED_BY_HERMES)
 @pytest.mark.asyncio
-async def test_heic_image_message_falls_back_to_a_document(connected, meta, hermes_home):
-    await deliver(connected, meta, meta.inbound_image("wamid.h1", HEIC, mime_type="image/heic"), offset=2)
+async def test_image_message_refused_by_the_image_cache_falls_back_to_a_document(connected, meta, data, mime, ext):
+    await deliver(connected, meta, meta.inbound_image("wamid.h1", data, mime_type=mime), offset=2)
     event = only_event(connected)
     assert event.message_type == MessageType.DOCUMENT and event.media_types == ["application/octet-stream"]
-    assert Path(event.media_urls[0]).name.endswith("_image.heic")  # the name keeps the real type
+    assert Path(event.media_urls[0]).name.endswith(f"_image{ext}")  # the name keeps the real type
     assert_routed_as_document(event)
+
+
+@pytest.mark.skipif(not hermes_takes_heic(), reason="this Hermes refuses HEIC as an image")
+@pytest.mark.parametrize("as_document", [False, True], ids=["photo", "document"])
+@pytest.mark.asyncio
+async def test_heic_is_a_photo_when_hermes_takes_it(connected, meta, hermes_home, as_document):
+    if as_document:
+        msg = meta.inbound_document("wamid.h1", HEIC, mime_type="image/heic", filename="IMG_1.HEIC")
+    else:
+        msg = meta.inbound_image("wamid.h1", HEIC, mime_type="image/heic")
+    await deliver(connected, meta, msg, offset=2)
+    event = only_event(connected)
+    assert event.message_type == MessageType.PHOTO and event.media_types == ["image/heic"]
+    assert_file(event.media_urls[0], HEIC, "images", hermes_home)
+    run, _ = hermes_routing()
+    assert run._event_media_is_image(event, 0)
 
 
 @pytest.mark.asyncio
