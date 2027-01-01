@@ -57,6 +57,7 @@ from .client import (
     NotCreatorError,
     NotSent,
     PollConflict,
+    PollTimeout,
     RateLimited,
     Retryable,
     Updates,
@@ -541,6 +542,10 @@ class WhatsAppAgentPlatformAdapter(BasePlatformAdapter):
                     )
                     return
                 failures = await self._backoff(exc, failures)
+            except PollTimeout:
+                # The long poll outran its read deadline. GET /updates has no side effects and the offset is
+                # unchanged, so treat it like an empty poll: re-poll at the normal spacing, no warning/backoff.
+                failures = 0
             except Exception as exc:  # Retryable, Ambiguous, Malformed, other 4xx, handoff failures
                 failures = await self._backoff(exc, failures)
 

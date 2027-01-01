@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from unittest.mock import AsyncMock
 
@@ -192,6 +193,24 @@ async def test_transient_poll_errors_back_off_and_recover(meta, api_key):
         updates_response(text_message("wamid.in1", "hi"), next_offset=2),
     )
     await until(lambda: a.handle_message.await_count == 1)
+    assert not a.has_fatal_error
+    await a.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_poll_read_timeout_is_retried_silently_and_continues(meta, api_key, caplog):
+    """A long poll that outruns its read deadline is an empty poll: no warning, no backoff, same offset."""
+    a = make_adapter()
+    assert await a.connect()
+    meta.queue(
+        "updates",
+        httpx.ReadTimeout("slow"),
+        updates_response(text_message("wamid.in1", "hi"), next_offset=2),
+    )
+    with caplog.at_level(logging.WARNING):
+        await until(lambda: a.handle_message.await_count == 1)
+    assert "poll failed" not in caplog.text
+    assert [e.text for e in dispatched(a)] == ["hi"]
     assert not a.has_fatal_error
     await a.disconnect()
 
